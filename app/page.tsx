@@ -1,10 +1,11 @@
 "use client";
-import { useState as state, useEffect } from "react";
+import { useState as state, useEffect, useRef } from "react";
 import {
   ArrowUpRight,
   ArrowLeft,
   ArrowRight,
   Play,
+  Pause,
   X,
   Menu,
   ArrowDown,
@@ -65,7 +66,44 @@ function Logo({ name }: { name: string }) {
     </a>
   );
 }
+function HeroVideo({ src, poster }: { src: string; poster: string }) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = state(false);
+  const [failed, setFailed] = state(false);
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => {
+      if (preference.matches) video.current?.pause();
+      else video.current?.play().catch(() => setPlaying(false));
+    };
+    sync();
+    preference.addEventListener("change", sync);
+    return () => preference.removeEventListener("change", sync);
+  }, [src]);
+  return <>
+    <img className="background" src={poster} alt="" />
+    {!failed && <video
+      ref={video}
+      className="background hero-video"
+      src={src}
+      poster={poster}
+      muted
+      loop
+      playsInline
+      preload="auto"
+      aria-hidden="true"
+      onPlay={() => setPlaying(true)}
+      onPause={() => setPlaying(false)}
+      onError={() => { setFailed(true); setPlaying(false); }}
+    />}
+    {!failed && <button className="video-toggle" aria-label={playing ? "Pause background video" : "Play background video"} onClick={() => {
+      if (playing) video.current?.pause();
+      else video.current?.play().catch(() => setPlaying(false));
+    }}>{playing ? <Pause size={14} /> : <Play size={14} />}<span>{playing ? "Pause" : "Play"} motion</span></button>}
+  </>;
+}
 export default function Home() {
+  const heroRef = useRef<HTMLElement>(null);
   const [d, set] = state(initial),
     [auth, user] = state<any>(null),
     [admin, A] = state(false),
@@ -87,6 +125,23 @@ export default function Home() {
   useEffect(() => {
     document.title = d.name + " — Photography & Film";
   }, [d.name]);
+  useEffect(() => {
+    if (admin) return;
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("revealed");
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08 });
+    document.querySelectorAll(".section, .work-chapter, .project").forEach((el) => observer.observe(el));
+    document.documentElement.classList.add("motion-ready");
+    return () => {
+      observer.disconnect();
+      document.documentElement.classList.remove("motion-ready");
+    };
+  }, [admin, filter, d.projects]);
   useEffect(() => {
     document.body.style.overflow = modal ? "hidden" : "";
     function key(e: KeyboardEvent) {
@@ -129,16 +184,17 @@ export default function Home() {
         </button>
       </header>
       <main id="Home">
-        <section className="hero">
-          <img
-            key={hero?.cover}
-            className={
-              "background " + (hero?.cover === "/2.webp" ? "portrait" : "")
-            }
-            src={hero?.cover || d.portrait}
-            alt={hero?.title || ""}
-          />
+        <section className="hero" ref={heroRef} onPointerMove={(e) => {
+          if (e.pointerType !== "mouse") return;
+          const rect = e.currentTarget.getBoundingClientRect();
+          heroRef.current?.style.setProperty("--mx", `${(e.clientX - rect.left) / rect.width * 100}%`);
+          heroRef.current?.style.setProperty("--my", `${(e.clientY - rect.top) / rect.height * 100}%`);
+        }}>
+          <HeroVideo key={hero?.film || d.reel || "/reel.mp4"} src={hero?.film || d.reel || "/reel.mp4"} poster={hero?.cover || d.portrait} />
           <div className="shade" />
+          <div className="hero-grid" aria-hidden="true" />
+          <div className="orbital" aria-hidden="true"><span /><span /><span /></div>
+          <div className="hero-coordinate" aria-hidden="true">06°55′ N / 79°51′ E <span>COLOMBO · SRI LANKA</span></div>
           <div className="intro">
             <small>
               <i /> Photography &amp; Film
@@ -155,6 +211,7 @@ export default function Home() {
               {words.slice(1).join(" ")}
               <em>.</em>
             </h1>
+            <p className="hero-caption">Human stories. A different dimension.</p>
             {d.reel && (
               <button className="watch" onClick={() => B({ film: d.reel })}>
                 <b>
@@ -164,6 +221,7 @@ export default function Home() {
               </button>
             )}
           </div>
+          <div className="frame-label" aria-live="polite"><span>IN THE FRAME / {pad(idx + 1)}</span><strong>{hero?.title || d.name}</strong><span>{hero?.category} / {hero?.year}</span></div>
           <div className="base">
             <a href="#Work">
               <ArrowDown size={18} /> Scroll to explore
@@ -195,6 +253,7 @@ export default function Home() {
             )}
           </div>
         </section>
+        <div className="signal-strip" aria-hidden="true"><span><i /> LIGHT. MOTION. EMOTION.</span><span>INDEPENDENT VISUAL STUDIO</span><span>EST. COLOMBO / AVAILABLE WORLDWIDE <ArrowUpRight size={15} /></span></div>
         {error}
         <section id="Work" className="section">
           <div className="row">
@@ -208,17 +267,24 @@ export default function Home() {
                   className={filter === t ? "active" : ""}
                   onClick={() => F(t)}
                 >
-                  {t}
+                  {t === "Film" ? "Videography" : t}
                 </button>
               ))}
             </div>
           </div>
-          <div className="grid">
+          {["Photography", "Film"].filter((kind) => filter === "All" || filter === kind).map((kind) => (
+          <div className="work-chapter" key={kind}>
+            <div className="chapter-heading">
+              <div><small><i /> CHAPTER {kind === "Film" ? "02" : "01"}</small><h3>{kind === "Film" ? "Videography" : "Photography"}<em>.</em></h3></div>
+              <p>{kind === "Film" ? "Stories that move. Frames that stay." : "A moment, held forever."}</p>
+            </div>
+            <div className="grid">
             {projects
-              .filter((p) => filter === "All" || type(p) === filter)
+              .filter((p) => type(p) === kind)
               .map((p, j) => (
                 <button
                   className="project"
+                  style={{ "--reveal-delay": `${(j % 2) * 140}ms` } as import("react").CSSProperties}
                   key={p.title + j}
                   onClick={() => B({ p, i: 0, film: p.film })}
                 >
@@ -239,10 +305,10 @@ export default function Home() {
                   </small>
                 </button>
               ))}
+            </div>
+            {!projects.some((p) => type(p) === kind) && <p>New work coming soon.</p>}
           </div>
-          {!projects.some((p) => filter === "All" || type(p) === filter) && (
-            <p>New work coming soon.</p>
-          )}
+          ))}
         </section>
         <section className="section grid" id="Studio">
           <img src={d.portrait} alt="Studio" />
