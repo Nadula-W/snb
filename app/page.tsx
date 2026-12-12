@@ -102,6 +102,53 @@ function HeroVideo({ src, poster }: { src: string; poster: string }) {
     }}>{playing ? <Pause size={14} /> : <Play size={14} />}<span>{playing ? "Pause" : "Play"} motion</span></button>}
   </>;
 }
+function ProjectPreview({ project }: { project: Project }) {
+  const thumb = useRef<HTMLDivElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = state(false);
+  const [failed, setFailed] = state(false);
+  function start() {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    video.current?.play().catch(() => setPlaying(false));
+  }
+  function stop() {
+    if (video.current) {
+      video.current.pause();
+      video.current.currentTime = 0;
+    }
+    setPlaying(false);
+  }
+  useEffect(() => {
+    const card = thumb.current?.closest("button");
+    if (!card || !project.film) return;
+    const enter = (event: PointerEvent) => { if (event.pointerType === "mouse") start(); };
+    card.addEventListener("pointerenter", enter);
+    card.addEventListener("pointerleave", stop);
+    card.addEventListener("focus", start);
+    card.addEventListener("blur", stop);
+    return () => {
+      card.removeEventListener("pointerenter", enter);
+      card.removeEventListener("pointerleave", stop);
+      card.removeEventListener("focus", start);
+      card.removeEventListener("blur", stop);
+    };
+  }, [project.film]);
+  return <div ref={thumb} className={"thumb" + (playing ? " preview-playing" : "")}>
+    <img loading="lazy" src={project.cover} alt={project.title} />
+    {project.film && !failed && <video
+      ref={video}
+      className="card-video"
+      src={project.film}
+      poster={project.cover}
+      muted loop playsInline preload="none"
+      aria-hidden="true"
+      onPlay={() => setPlaying(true)}
+      onPause={() => setPlaying(false)}
+      onError={() => { setFailed(true); setPlaying(false); }}
+    />}
+    {project.film && <b><Play fill="white" /></b>}
+  </div>;
+}
 export default function Home() {
   const heroRef = useRef<HTMLElement>(null);
   const [d, set] = state(initial),
@@ -288,14 +335,7 @@ export default function Home() {
                   key={p.title + j}
                   onClick={() => B({ p, i: 0, film: p.film })}
                 >
-                  <div className="thumb">
-                    <img loading="lazy" src={p.cover} alt={p.title} />
-                    {p.film && (
-                      <b>
-                        <Play fill="white" />
-                      </b>
-                    )}
-                  </div>
+                  <ProjectPreview project={p} />
                   <div className="row">
                     <h3>{p.title}</h3>
                     <ArrowUpRight />
